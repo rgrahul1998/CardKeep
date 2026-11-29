@@ -5,7 +5,11 @@ import java.security.SecureRandom
 import java.time.LocalDate
 
 /** What a contactless read gives us. The CVV is never on the chip, so it's never here. */
-data class ChipCard(val number: String, val expiry: String?, val holder: String?, val network: String?, val issuer: String? = null)
+data class ChipCard(
+    val number: String, val expiry: String?, val holder: String?, val network: String?, val issuer: String? = null,
+    /** The chip's app label / preferred name, e.g. "HDFC BANK" or "MILLENNIA" (some banks name the card). */
+    val label: String? = null,
+)
 
 /**
  * Minimal EMV contactless reader: PPSE → SELECT AID → GET PROCESSING OPTIONS → READ RECORD,
@@ -52,7 +56,7 @@ object EmvReader {
             afl(g)?.let { readAfl(tag, it, fields) }
         }
         if (fields[0x5A] == null && fields[0x57] == null) bruteRead(tag, fields)
-        return toCard(fields, aid)?.copy(issuer = app.cardkeep.domain.Issuers.detect(label))
+        return toCard(fields, aid)?.copy(issuer = app.cardkeep.domain.Issuers.detect(label), label = label.ifBlank { null })
     }
 
     // ---- Commands ----

@@ -198,6 +198,13 @@ fun EditScreen(
     // Field errors show under their field; [error] is only for what no field owns (vault, screen lock).
     var errors by remember { mutableStateOf(mapOf<String, String>()) }
     fun clear(key: String) { if (key in errors) errors = errors - key }
+    // A nickname filled in from the card's name (scan, tap or design). Replaced by a later one until you type your own.
+    var autoNickname by rememberSaveable { mutableStateOf<String?>(null) }
+    fun suggestNickname(name: String) {
+        if (nickname.isNotBlank() && nickname != autoNickname) return
+        nickname = name; autoNickname = name
+        clear("nickname")
+    }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -231,6 +238,7 @@ fun EditScreen(
             c.expiry?.let { expiry = it }
             c.holder?.let { holder = it.uppercase() }
             c.issuer?.let { cardIssuer = it }
+            CardArts.productIn(c.issuer ?: issuer, c.label)?.let { suggestNickname(it.name) }
             errors = errors - "number" - "last4" - "expiry"
         },
         onDismiss = { tapping = false },
@@ -246,6 +254,7 @@ fun EditScreen(
             }
             s.expiry?.let { expiry = it }
             s.issuer?.let { cardIssuer = it }
+            s.product?.let(::suggestNickname)
             errors = errors - "number" - "last4" - "expiry"
         },
         onDismiss = { scanning = false },
@@ -485,7 +494,7 @@ fun EditScreen(
         )
     }
 
-    if (showDesign) DesignSheet(issuer, nickname, art, onSelect = { art = it }, onDismiss = { showDesign = false })
+    if (showDesign) DesignSheet(issuer, nickname, art, onSelect = { art = it; CardArts.byId(it)?.let { a -> suggestNickname(a.name) } }, onDismiss = { showDesign = false })
 
     val shownDue = if (!billingSet) null else loadedDue?.let(LocalDate::ofEpochDay) ?: cycleDue()
     if (pickingDue && !locked) DueDateDialog(

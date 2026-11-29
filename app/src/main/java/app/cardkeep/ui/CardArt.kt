@@ -176,6 +176,15 @@ object CardArts {
         return candidates.firstOrNull { it.anyName }
     }
 
+    /**
+     * The card product named in [text] read off a card (camera text, chip label) from [issuer], e.g.
+     * "Millennia" or "Regalia Gold", for pre-filling the nickname. Null when the bank is unknown or no name fits.
+     */
+    fun productIn(issuer: String?, text: String?): CardArt? {
+        if (issuer == null || text.isNullOrBlank()) return null
+        return match(issuer, text)?.takeUnless { it.anyName && it.match.none { p -> text.lowercase().contains(p) } }
+    }
+
     /** The art a card shows: its chosen one, or (auto) the best match; null = bank colours. */
     fun resolve(card: Card): CardArt? = when (card.art) {
         null -> match(card.issuer, card.nickname)

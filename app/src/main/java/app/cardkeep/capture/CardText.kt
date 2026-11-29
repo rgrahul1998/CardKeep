@@ -3,7 +3,11 @@ package app.cardkeep.capture
 import app.cardkeep.domain.CardNumbers
 
 /** What the camera saw on a card. Pure text parsing, so it's unit-tested without a camera. */
-data class ScannedCard(val number: String?, val expiry: String?, val issuer: String? = null)
+data class ScannedCard(
+    val number: String?, val expiry: String?, val issuer: String? = null,
+    /** The card product printed on it ("Millennia", "Regalia Gold"), when one was recognised. */
+    val product: String? = null,
+)
 
 object CardText {
     // 4-4-4-4 (Visa/MC/RuPay), 4-6-5 (Amex), 4-6-4 (Diners), or a plain run; OCR may mix spaces.
