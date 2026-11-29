@@ -106,7 +106,7 @@ object Backup {
                     .put("statementDay", c.statementDay).put("dueOffsetDays", c.dueOffsetDays).put("color", c.color)
                     .put("pinned", c.pinned).put("reminderLeads", c.reminderLeads).put("notes", c.notes)
                     .put("createdAt", c.createdAt).putOpt("archivedAt", c.archivedAt).put("kind", c.kind).putOpt("art", c.art)
-                    .put("billingSet", c.billingSet)
+                    .put("billingSet", c.billingSet).putOpt("networkVariant", c.networkVariant)
                     .apply {
                         secrets[c.id]?.let { s ->
                             put("secret", JSONObject().put("number", s.number).put("expiry", s.expiry).put("cvv", s.cvv).put("holder", s.holder))
@@ -196,6 +196,7 @@ object Backup {
                 art = c.optString("art").ifBlank { null },
                 // Older backups predate optional billing: their cycles were always set.
                 billingSet = c.optBoolean("billingSet", true),
+                networkVariant = c.optString("networkVariant").ifBlank { null },
             )
         }
         // Encrypt before touching the database, so a failed unlock leaves everything as it was.

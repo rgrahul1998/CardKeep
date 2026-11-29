@@ -11,6 +11,14 @@ class Prefs(context: Context) {
         get() = sp.getInt("lock_timeout", 30)
         set(v) = sp.edit { putInt("lock_timeout", v) }
 
+    /**
+     * Ask for fingerprint / screen lock before showing or copying card details. When off, card details are
+     * sealed under Keystore keys that need no auth (see app.cardkeep.security.Vault.requireAuth).
+     */
+    var authToReveal: Boolean
+        get() = sp.getBoolean("auth_to_reveal", true)
+        set(v) = sp.edit { putBoolean("auth_to_reveal", v) }
+
     var defaultLeads: String
         get() = sp.getString("default_leads", "5,2,0") ?: "5,2,0"
         set(v) = sp.edit { putString("default_leads", v) }

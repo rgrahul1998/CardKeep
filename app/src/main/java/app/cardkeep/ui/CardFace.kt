@@ -235,7 +235,13 @@ fun CardFace(cw: CardWithDue, modifier: Modifier = Modifier, ownShadow: Boolean 
                 } else {
                     Text(CardKind.label(c.kind).uppercase(), color = dim, fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
                 }
-                if (!(c.issuer == "Amex" && c.network == "Amex")) NetworkMark(c.network, onDark = true, cardInk = onCard)
+                // The tier sits above the logo, as banks print it ("SIGNATURE" over VISA).
+                Column(horizontalAlignment = Alignment.End) {
+                    c.networkVariant?.let {
+                        Text(it.uppercase(), color = dim, fontSize = 9.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (!(c.issuer == "Amex" && c.network == "Amex")) NetworkMark(c.network, onDark = true, cardInk = onCard)
+                }
             }
             if (c.isCredit && c.limitPaise > 0) {
                 Spacer(Modifier.height(10.dp))

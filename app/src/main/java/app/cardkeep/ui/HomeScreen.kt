@@ -736,7 +736,7 @@ private fun WalletStack(
 
 private fun CardWithDue.matches(q: String): Boolean {
     val c = card
-    return listOf(c.nickname, c.issuer, c.network, CardKind.label(c.kind), c.notes).any { it.contains(q, ignoreCase = true) } ||
+    return listOf(c.nickname, c.issuer, c.network, c.networkVariant.orEmpty(), CardKind.label(c.kind), c.notes).any { it.contains(q, ignoreCase = true) } ||
         (q.all(Char::isDigit) && c.last4.contains(q))
 }
 

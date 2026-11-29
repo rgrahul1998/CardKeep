@@ -162,4 +162,15 @@ object Issuers {
     }
 
     val networks = listOf("Visa", "Mastercard", "RuPay", "Amex", "Diners")
+
+    /** Each network's card tiers, lowest first, as printed on the card. */
+    val variants: Map<String, List<String>> = mapOf(
+        "Visa" to listOf("Classic", "Gold", "Platinum", "Signature", "Infinite", "Business"),
+        "Mastercard" to listOf("Standard", "Titanium", "Gold", "Platinum", "World", "World Elite", "Business"),
+        "RuPay" to listOf("Classic", "Platinum", "Select", "Business"),
+        "Amex" to listOf("Green", "Gold", "Platinum", "Centurion"),
+        "Diners" to listOf("Classic", "Premier", "Privilege", "Black"),
+    )
+
+    fun variantsOf(network: String): List<String> = variants[network].orEmpty()
 }

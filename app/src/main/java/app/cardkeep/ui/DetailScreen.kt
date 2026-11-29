@@ -22,6 +22,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -170,7 +174,9 @@ fun DetailScreen(
     suspend fun unlock(title: String): SecretDraft? {
         val sec = secret ?: return null
         return try {
-            Auth.unlockVault(activity, title, c.nickname) { withContext(Dispatchers.IO) { Vault.decrypt(sec) } }
+            // "Verify to reveal" off: the details sit under no-auth keys, so read them straight away.
+            if (!Vault.needsAuth(sec)) withContext(Dispatchers.IO) { Vault.decrypt(sec) }
+            else Auth.unlockVault(activity, title, c.nickname) { withContext(Dispatchers.IO) { Vault.decrypt(sec) } }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -181,6 +187,20 @@ fun DetailScreen(
     }
 
     fun reveal() = scope.launch { unlock("Reveal card details")?.let { revealed = it } }
+    fun copyAll() = scope.launch {
+        val r = revealed ?: unlock("Copy card details") ?: return@launch
+        val text = fullDetailsText(r)
+        if (text.isBlank()) return@launch
+        haptic(Haptic.Confirm)
+        copySensitive(context, "Card details", text)
+    }
+    fun copyNumber() = scope.launch {
+        val r = revealed ?: unlock("Copy card number") ?: return@launch
+        val digits = r.number.filter(Char::isDigit)
+        if (digits.isEmpty()) return@launch
+        haptic(Haptic.Confirm)
+        copySensitive(context, "Card number", digits)
+    }
     // Leaving with the card revealed: go back at once and let the home card turn it face up as it lands,
     // so the flip and the move happen together (only the home copy is drawn during the move).
     fun back() {
@@ -286,6 +306,9 @@ fun DetailScreen(
                     if (revealed == null) "Reveal" else "Hide ${revealLeft}s",
                     enabled = hasSecrets,
                 ) { if (revealed == null) reveal() else revealed = null }
+                // Copies number, expiry, CVV and name in one go, ready to paste into a message.
+                QuickAction(Icons.Filled.ContentCopy, "Copy all", enabled = hasSecrets) { copyAll() }
+                QuickAction(Icons.Outlined.CreditCard, "Copy number", enabled = s?.numberEnc != null) { copyNumber() }
                 if (c.isCredit) {
                     if (!archived) QuickAction(Icons.Outlined.CheckCircle, "Paid", enabled = c.billingSet && !d.lastCyclePaid) { payDialog = true }
                     QuickAction(Icons.AutoMirrored.Outlined.ReceiptLong, "Statements", enabled = latest != null) {
@@ -385,6 +408,10 @@ fun DetailScreen(
                     Text("Network", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     NetworkMark(c.network)
+                    c.networkVariant?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
 
@@ -544,10 +571,11 @@ private fun DueHero(cw: CardWithDue, minDue: Long?, onPay: () -> Unit) {
 }
 
 @Composable
-private fun QuickAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun RowScope.QuickAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val alpha = if (enabled) 1f else 0.38f
+    // Shares the row equally (up to 76dp each) so five actions still fit on a narrow phone.
     Column(
-        Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 6.dp),
+        Modifier.weight(1f, fill = false).widthIn(max = 76.dp).clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -555,7 +583,10 @@ private fun QuickAction(icon: ImageVector, label: String, enabled: Boolean = tru
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)) }
         Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+        )
     }
 }
 
@@ -585,6 +616,13 @@ private fun UtilRing(fraction: Float, modifier: Modifier = Modifier) {
 }
 
 private const val CLIP_TOKEN = "app.cardkeep.CLIP_TOKEN"
+
+/** Number, expiry and CVV on their own lines, nothing else, so it pastes cleanly into a chat. */
+internal fun fullDetailsText(d: SecretDraft): String = listOfNotNull(
+    d.number.filter(Char::isDigit).ifBlank { null },
+    d.expiry.trim().ifBlank { null },
+    d.cvv.trim().ifBlank { null },
+).joinToString("\n")
 
 /**
  * Copies with the sensitive flag (hidden from clipboard previews) and clears after 30 s, but only if

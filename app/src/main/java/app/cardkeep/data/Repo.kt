@@ -113,6 +113,16 @@ class Repo(private val dao: CardDao, private val ledgerDao: LedgerDao, private v
         return id
     }
 
+    /**
+     * Moves every card's details under the auth-bound vault keys ([auth] = true) or the no-auth ones. Reads
+     * everything first, so call it right after an auth (old blobs may be auth-bound), then writes in one go.
+     */
+    suspend fun resealSecrets(auth: Boolean) {
+        val db = CardsApp.from(context).db
+        val resealed = db.backup().secrets().map { app.cardkeep.security.Vault.reseal(it, auth) }
+        db.withTransaction { resealed.forEach { dao.upsertSecret(it) } }
+    }
+
     suspend fun clearCvv(id: Long) {
         val old = dao.secret(id) ?: return
         dao.upsertSecret(CardSecret(id, old.numberEnc, old.expiryEnc, null, old.holderEnc))

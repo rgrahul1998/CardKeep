@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Gavel
@@ -37,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -44,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,7 +54,15 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import android.widget.Toast
+import androidx.fragment.app.FragmentActivity
+import app.cardkeep.CardsApp
 import app.cardkeep.data.Prefs
+import app.cardkeep.security.Auth
+import app.cardkeep.security.Vault
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.cardkeep.domain.Billing
 import app.cardkeep.reminders.Notifications
 import app.cardkeep.reminders.Reminders
@@ -108,6 +119,8 @@ fun SettingsScreen(prefs: Prefs, onMail: () -> Unit, onPasswords: () -> Unit = {
             SectionHeader("Security")
             Panel(padded = false) {
                 LockTimeoutRow(timeout) { timeout = it; prefs.lockTimeoutSec = it }
+                RowDivider()
+                RevealAuthRow(prefs)
                 RowDivider()
                 AutofillRow()
             }
@@ -243,6 +256,51 @@ private fun LockTimeoutRow(timeout: Int, onChange: (Int) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * "Verify to reveal": whether showing / copying card details asks for fingerprint or screen lock. Turning it
+ * off confirms once, then re-seals every card's details under keys that need no auth; turning it on re-seals
+ * them under the auth-bound keys again.
+ */
+@Composable
+private fun RevealAuthRow(prefs: Prefs) {
+    val context = LocalContext.current
+    val activity = context as FragmentActivity
+    val app = CardsApp.from(context)
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(prefs.authToReveal) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun set(want: Boolean) = scope.launch {
+        busy = true
+        try {
+            val reseal: suspend () -> Unit = { withContext(Dispatchers.IO) { app.repo.resealSecrets(auth = want) } }
+            // Turning it off reads every card's details, so confirm it's you first. Turning it on reads the
+            // no-auth copies and needs nothing (withVault still prompts if some detail is auth-bound).
+            val done = if (want) Auth.withVault(activity, "Turn on verify to reveal") { reseal() }
+            else Auth.unlockVault(activity, "Turn off verify to reveal", "Card details will show without asking") { reseal() }
+            if (done != null) {
+                Vault.requireAuth = want
+                prefs.authToReveal = want
+                on = want
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = if (e is Vault.KeyLost) e.message else "Couldn't change this. Try again."
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        } finally {
+            busy = false
+        }
+    }
+
+    ListRow(
+        Icons.Outlined.Fingerprint, "Verify to reveal card details",
+        if (on) "Fingerprint or screen lock before showing or copying" else "Card details show without asking",
+        onClick = { if (!busy) set(!on) },
+        action = { Switch(on, { if (!busy) set(it) }, enabled = !busy) },
+    )
 }
 
 /** Turns Cards on as the phone's autofill service for checkout forms. */

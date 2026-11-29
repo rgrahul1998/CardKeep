@@ -40,6 +40,8 @@ data class Card(
      * placeholders, so it has no dues or reminders until you set one (or a statement is imported).
      */
     @ColumnInfo(defaultValue = "1") val billingSet: Boolean = true,
+    /** The network's tier printed on the card, e.g. "Signature" or "World Elite" (see [app.cardkeep.domain.Issuers.variants]); null = not set. */
+    val networkVariant: String? = null,
 )
 
 object CardKind {

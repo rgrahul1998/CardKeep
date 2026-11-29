@@ -27,6 +27,7 @@ class CardsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        app.cardkeep.security.Vault.requireAuth = prefs.authToReveal
         // Installs from before onboarding existed: a database already on disk means it isn't a first run.
         // Checked before the database is opened (opening creates it).
         if (!prefs.onboardedKnown) prefs.onboarded = getDatabasePath(AppDatabase.FILE).exists()

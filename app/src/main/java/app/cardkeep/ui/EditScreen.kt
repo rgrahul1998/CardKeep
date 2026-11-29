@@ -107,7 +107,6 @@ import app.cardkeep.domain.CardNumbers
 import app.cardkeep.domain.Dates
 import app.cardkeep.domain.Issuers
 import app.cardkeep.domain.Money
-import app.cardkeep.security.Auth
 import app.cardkeep.security.EncryptedDraft
 import app.cardkeep.security.SecretDraft
 import app.cardkeep.security.Vault
@@ -146,6 +145,7 @@ fun EditScreen(
     // New cards start unassigned ("Other") until the card, its BIN or you say which bank it is.
     var issuer by rememberSaveable { mutableStateOf(Issuers.all.last().name) }
     var network by rememberSaveable { mutableStateOf("Visa") }
+    var variant by rememberSaveable { mutableStateOf<String?>(null) }
     var last4 by rememberSaveable { mutableStateOf("") }
     var limit by rememberSaveable { mutableStateOf("") }
     var outstanding by rememberSaveable { mutableStateOf("") }
@@ -248,7 +248,7 @@ fun EditScreen(
         if (loaded) return@LaunchedEffect
         val cw = repo.cardWithDue(cardId) ?: return@LaunchedEffect onDone()
         val c = cw.card
-        nickname = c.nickname; issuer = c.issuer; network = c.network; last4 = c.last4
+        nickname = c.nickname; issuer = c.issuer; network = c.network; variant = c.networkVariant; last4 = c.last4
         limit = Money.toInput(c.limitPaise); outstanding = Money.toInput(c.outstandingPaise)
         statementDay = c.statementDay.toString(); dueOffset = c.dueOffsetDays.toString()
         billingSet = c.billingSet
@@ -367,6 +367,7 @@ fun EditScreen(
             nickname = nickname.trim(),
             issuer = issuer,
             network = network,
+            networkVariant = variant?.takeIf { it in Issuers.variantsOf(network) },
             last4 = l4,
             limitPaise = limitP!!,
             outstandingPaise = outP!!,
@@ -394,11 +395,11 @@ fun EditScreen(
                         scroll.animateScrollTo(0)
                         return@launch
                     }
-                    Auth.withVault(activity, "Save card details") { withContext(Dispatchers.IO) { Vault.encrypt(draft) } }
-                        ?: return@launch
+                    // Sealing uses the vault's public keys only: no fingerprint prompt to save.
+                    withContext(Dispatchers.IO) { Vault.encrypt(draft) }
                 }
-                // New cards, and edits that change the number: is this card already saved? Runs right after the
-                // encrypt, so the vault's auth window is still open for comparing numbers (no second prompt).
+                // New cards, and edits that change the number: is this card already saved? Full numbers are compared
+                // only if the vault happens to be unlocked; otherwise it falls back to bank + last four.
                 if (isNew || digits.length >= 12) {
                     val full = digits.takeIf { it.length >= 12 && enc?.number != null }
                     findDuplicate(repo, card, full, networkKnown)?.let { dup ->
@@ -421,7 +422,7 @@ fun EditScreen(
 
     // Unsaved-changes guard: compare the visible fields with what was loaded (or the blank form).
     fun snapshot() = listOf(
-        nickname, issuer, network, last4, limit, outstanding, statementDay, dueOffset, billingSet, leads, notes, kind, art.orEmpty(),
+        nickname, issuer, network, variant.orEmpty(), last4, limit, outstanding, statementDay, dueOffset, billingSet, leads, notes, kind, art.orEmpty(),
     ).joinToString("\u0000")
     var baseline by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(loaded) { if (loaded && baseline == null) baseline = snapshot() }
@@ -647,6 +648,21 @@ fun EditScreen(
                 }
             }
 
+            // The network's tier (Signature, World Elite, ...): tap again to clear. Kept only while it fits the network.
+            val tiers = Issuers.variantsOf(network)
+            if (tiers.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                tiers.forEach { t ->
+                    val on = variant == t
+                    FilterChip(
+                        selected = on,
+                        onClick = { variant = if (on) null else t },
+                        label = { Text(t) },
+                        leadingIcon = if (on) { { Icon(Icons.Filled.Check, null, Modifier.size(FilterChipDefaults.IconSize)) } } else null,
+                        modifier = Modifier.semantics { contentDescription = "$network $t" },
+                    )
+                }
+            }
+
             Field(
                 nickname, { nickname = it; clear("nickname") }, "Nickname", hint = "e.g. Regalia, Millennia, Atlas",
                 caps = KeyboardCapitalization.Words, support = errors["nickname"],
@@ -793,8 +809,8 @@ private class PendingSave(val card: Card, val enc: EncryptedDraft?, val match: C
 
 /**
  * A saved card (active ones first, then archived) that [card] duplicates, or null.
- * With the [full] number typed, a candidate whose stored number decrypts is compared exactly. That needs the
- * vault's auth window from the save that just happened; if it has closed (or the key is lost) the number is
+ * With the [full] number typed, a candidate whose stored number decrypts is compared exactly. That needs an
+ * open vault auth window (saving no longer opens one); if it is closed (or the key is lost) the number is
  * treated as unknown. Without a comparable number: same bank and last four (and network, when [networkKnown]).
  * Decrypted numbers live only in local vals here.
  */

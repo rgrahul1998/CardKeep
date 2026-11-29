@@ -15,7 +15,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         Statement::class, Txn::class, Category::class, CategoryRule::class, MailSource::class, ImportLog::class, PendingPdf::class, SenderCard::class,
         HolderName::class, Spend::class, AlertMiss::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
@@ -34,7 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
             System.loadLibrary("sqlcipher")
             return Room.databaseBuilder(context, AppDatabase::class.java, FILE)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
-                .addMigrations(Repair(4), Repair(5), V6to7, V7to8, V8to9, V9to10, V10to11)
+                .addMigrations(Repair(4), Repair(5), V6to7, V7to8, V8to9, V9to10, V10to11, V11to12)
                 .build()
         }
     }
@@ -88,6 +88,13 @@ abstract class AppDatabase : RoomDatabase() {
                     "`body` TEXT NOT NULL, `at` INTEGER NOT NULL, `reason` TEXT NOT NULL, `source` TEXT NOT NULL)",
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_alert_misses_at` ON `alert_misses` (`at`)")
+        }
+    }
+
+    /** Network variants (Visa Signature, Mastercard World Elite, ...). Existing cards start unset. */
+    private object V11to12 : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `cards` ADD COLUMN `networkVariant` TEXT")
         }
     }
 
