@@ -9,7 +9,11 @@ import app.cardkeep.security.SecretDraft
 /** Which part of a card a checkout field wants. */
 enum class Role { NUMBER, EXPIRY, MONTH, YEAR, CVV, NAME }
 
-class Field(val id: AutofillId, val role: Role, val isList: Boolean, val options: List<String>, val maxLength: Int?)
+/** [yearDigits]: 4 or 2 when the field's hint / placeholder says YYYY or YY, else null (unknown). */
+class Field(
+    val id: AutofillId, val role: Role, val isList: Boolean, val options: List<String>, val maxLength: Int?,
+    val yearDigits: Int? = null,
+)
 
 /**
  * Finds card fields in a screen (apps and browsers): declared autofill hints first, then the HTML
@@ -39,8 +43,10 @@ object CardFields {
         if (id != null && (node.autofillType == View.AUTOFILL_TYPE_TEXT || node.autofillType == View.AUTOFILL_TYPE_LIST)) {
             role(node)?.let { r ->
                 val max = node.htmlInfo?.attributes?.firstOrNull { it.first.equals("maxlength", true) }?.second?.toIntOrNull()
-                    ?: node.maxTextLength.takeIf { it > 0 }
-                out += Field(id, r, node.autofillType == View.AUTOFILL_TYPE_LIST, node.autofillOptions?.map { it.toString() }.orEmpty(), max)
+                    ?: (if (android.os.Build.VERSION.SDK_INT >= 28) node.maxTextLength.takeIf { it > 0 } else null)
+                val text = describe(node).lowercase()
+                val year = when { "yyyy" in text -> 4; "yy" in text -> 2; else -> null }
+                out += Field(id, r, node.autofillType == View.AUTOFILL_TYPE_LIST, node.autofillOptions?.map { it.toString() }.orEmpty(), max, year)
             }
         }
         for (i in 0 until node.childCount) walk(node.getChildAt(i), out)
@@ -56,14 +62,19 @@ object CardFields {
                 View.AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE -> return Role.CVV
             }
         }
-        val html = node.htmlInfo?.attributes.orEmpty()
-            .filter { it.first.lowercase() in setOf("autocomplete", "name", "id", "placeholder", "aria-label", "label") }
-            .joinToString(" ") { it.second.orEmpty() }
-        val text = listOfNotNull(node.autofillHints?.joinToString(" "), html, node.idEntry, node.hint?.toString(), node.contentDescription?.toString())
-            .joinToString(" ")
+        val text = describe(node)
         if (text.isBlank()) return null
         // Plain "name" without card context is a shipping name; leave it alone.
         return patterns.firstOrNull { it.second.containsMatchIn(text) }?.first
+    }
+
+    /** Everything that says what a field is: hints, HTML attributes, view id, hint and description. */
+    private fun describe(node: AssistStructure.ViewNode): String {
+        val html = node.htmlInfo?.attributes.orEmpty()
+            .filter { it.first.lowercase() in setOf("autocomplete", "name", "id", "placeholder", "aria-label", "label") }
+            .joinToString(" ") { it.second.orEmpty() }
+        return listOfNotNull(node.autofillHints?.joinToString(" "), html, node.idEntry, node.hint?.toString(), node.contentDescription?.toString())
+            .joinToString(" ")
     }
 
     /** The value to put in [f] for this card, or null when we don't have that detail. */
@@ -75,9 +86,10 @@ object CardFields {
             Role.NUMBER -> d.number.filter(Char::isDigit)
             Role.CVV -> d.cvv
             Role.NAME -> d.holder
-            Role.EXPIRY -> if (mm == null || yy == null) "" else if ((f.maxLength ?: 5) >= 7) "$mm/20$yy" else "$mm/$yy"
+            // MM/YY unless the field asks for YYYY. Length alone can't tell: "MM / YY" with spaces is 7 characters too.
+            Role.EXPIRY -> if (mm == null || yy == null) "" else if (f.yearDigits == 4) "$mm/20$yy" else "$mm/$yy"
             Role.MONTH -> mm.orEmpty()
-            Role.YEAR -> yy?.let { if ((f.maxLength ?: 4) == 2) it else "20$it" }.orEmpty()
+            Role.YEAR -> yy?.let { if (f.yearDigits == 2 || (f.yearDigits == null && f.maxLength == 2)) it else "20$it" }.orEmpty()
         }
         if (text.isBlank()) return null
         if (!f.isList) return AutofillValue.forText(text)
