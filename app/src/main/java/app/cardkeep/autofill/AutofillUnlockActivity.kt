@@ -7,20 +7,29 @@ import android.service.autofill.Dataset
 import android.view.autofill.AutofillManager
 import android.widget.RemoteViews
 import android.widget.Toast
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import app.cardkeep.CardsApp
 import app.cardkeep.R
+import app.cardkeep.data.Card
 import app.cardkeep.security.Auth
 import app.cardkeep.security.Vault
+import app.cardkeep.ui.Appearance
+import app.cardkeep.ui.CardsTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Invisible screen behind an autofill suggestion: always asks for fingerprint or PIN, then decrypts
- * just the chosen card and hands the filled values back to the system. Cancelling fills nothing.
+ * Invisible screen behind an autofill suggestion (or, for "All cards", a searchable card picker first):
+ * always asks for fingerprint or PIN, then decrypts just the chosen card and hands the filled values back to the system. Cancelling fills nothing.
  */
 class AutofillUnlockActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,8 +39,36 @@ class AutofillUnlockActivity : FragmentActivity() {
         val cardId = intent.getLongExtra(EXTRA_CARD, 0L)
         @Suppress("DEPRECATION")
         val structure = intent.getParcelableExtra<AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE)
-        if (cardId == 0L || structure == null) return finishWith(null)
+            ?: return finishWith(null)
+        if (cardId != 0L) return startFill(cardId, structure)
 
+        // "All cards": pick from a searchable list first. The choice goes into the intent, so after a rotation
+        // the new instance goes straight to the unlock for it.
+        val app = CardsApp.from(this)
+        Appearance.paletteId = app.prefs.palette
+        Appearance.mode = app.prefs.themeMode
+        setContent {
+            var cards by remember { mutableStateOf<List<Card>?>(null) }
+            LaunchedEffect(Unit) {
+                cards = runCatching { withContext(Dispatchers.IO) { AutofillCards.list(this@AutofillUnlockActivity) } }
+                    .getOrDefault(emptyList())
+            }
+            var picked by remember { mutableStateOf(false) }
+            CardsTheme {
+                if (!picked) AutofillPicker(
+                    cards = cards,
+                    onPick = { card ->
+                        picked = true
+                        intent.putExtra(EXTRA_CARD, card.id)
+                        startFill(card.id, structure)
+                    },
+                    onDismiss = { if (!picked) finishWith(null) },
+                )
+            }
+        }
+    }
+
+    private fun startFill(cardId: Long, structure: AssistStructure) {
         lifecycleScope.launch {
             val dataset = try {
                 fill(cardId, structure)
@@ -62,7 +99,9 @@ class AutofillUnlockActivity : FragmentActivity() {
         CardFields.find(structure).forEach { f ->
             CardFields.value(f, draft)?.let { ds.setValue(f.id, it); any = true }
         }
-        return if (any) ds.build() else null
+        if (!any) return null
+        AutofillCards.markUsed(this, cardId)
+        return ds.build()
     }
 
     private fun finishWith(dataset: Dataset?) {

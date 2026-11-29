@@ -11,7 +11,6 @@ import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
 import android.widget.RemoteViews
-import app.cardkeep.CardsApp
 import app.cardkeep.R
 import app.cardkeep.data.CardKind
 import kotlinx.coroutines.CoroutineScope
@@ -36,26 +35,20 @@ class CardAutofillService : AutofillService() {
 
         val job = scope.launch {
             val response = runCatching {
-                val db = CardsApp.from(this@CardAutofillService).db
-                val withSecrets = db.backup().secrets().filter { it.numberEnc != null }.map { it.cardId }.toSet()
-                val cards = db.dao().cards().filter { it.archivedAt == null && it.id in withSecrets }
-                    .sortedWith(compareByDescending<app.cardkeep.data.Card> { it.pinned }.thenBy { it.nickname })
+                val cards = AutofillCards.list(this@CardAutofillService)
                 if (cards.isEmpty()) return@runCatching null
                 val builder = FillResponse.Builder()
-                cards.take(MAX_SUGGESTIONS).forEach { card ->
+                // OEM dropdowns only show about three rows, so offer the top few and put every card behind a searchable picker.
+                val inline = if (cards.size <= MAX_INLINE + 1) cards else cards.take(MAX_INLINE)
+                inline.forEach { card ->
                     val label = "${card.nickname}  ·  •• ${card.last4}"
                     val sub = "${card.issuer} ${CardKind.label(card.kind).lowercase()} · Unlock to fill"
-                    val view = presentation(label, sub)
-                    val intent = Intent(this@CardAutofillService, AutofillUnlockActivity::class.java)
-                        .putExtra(AutofillUnlockActivity.EXTRA_CARD, card.id)
-                    val sender = PendingIntent.getActivity(
-                        this@CardAutofillService, card.id.toInt(), intent,
-                        PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE,
-                    ).intentSender
-                    val ds = Dataset.Builder(view)
-                    fields.forEach { f -> ds.setValue(f.id, null, view) }
-                    ds.setAuthentication(sender)
-                    builder.addDataset(ds.build())
+                    builder.addDataset(dataset(fields, presentation(label, sub), card.id))
+                }
+                if (inline.size < cards.size) {
+                    val view = presentation("All ${cards.size} cards", "Search by name, bank or last four")
+                        .apply { setImageViewResource(R.id.autofill_icon, R.drawable.ic_autofill_search) }
+                    builder.addDataset(dataset(fields, view, 0L))
                 }
                 builder.build()
             }.getOrNull()
@@ -71,10 +64,22 @@ class CardAutofillService : AutofillService() {
         super.onDestroy()
     }
 
+    /** A suggestion that opens [AutofillUnlockActivity]: for one card, or ([cardId] 0) the picker of all cards. */
+    private fun dataset(fields: List<Field>, view: RemoteViews, cardId: Long): Dataset {
+        val intent = Intent(this, AutofillUnlockActivity::class.java).putExtra(AutofillUnlockActivity.EXTRA_CARD, cardId)
+        val sender = PendingIntent.getActivity(
+            this, cardId.toInt(), intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE,
+        ).intentSender
+        val ds = Dataset.Builder(view)
+        fields.forEach { f -> ds.setValue(f.id, null, view) }
+        ds.setAuthentication(sender)
+        return ds.build()
+    }
+
     private fun presentation(title: String, subtitle: String) = RemoteViews(packageName, R.layout.autofill_item).apply {
         setTextViewText(R.id.autofill_title, title)
         setTextViewText(R.id.autofill_subtitle, subtitle)
     }
 
-    private companion object { const val MAX_SUGGESTIONS = 6 }
+    private companion object { const val MAX_INLINE = 3 }
 }

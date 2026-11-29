@@ -19,6 +19,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auth_to_reveal", true)
         set(v) = sp.edit { putBoolean("auth_to_reveal", v) }
 
+    /** Cards filled through autofill, most recent first, so the dropdown leads with them. */
+    var autofillRecent: List<Long>
+        get() = sp.getString("autofill_recent", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+        set(v) = sp.edit { putString("autofill_recent", v.joinToString(",")) }
+
     var defaultLeads: String
         get() = sp.getString("default_leads", "5,2,0") ?: "5,2,0"
         set(v) = sp.edit { putString("default_leads", v) }
