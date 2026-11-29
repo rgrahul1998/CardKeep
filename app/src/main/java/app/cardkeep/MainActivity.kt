@@ -43,6 +43,7 @@ import app.cardkeep.ui.ArchivedScreen
 import app.cardkeep.ui.MailScreen
 import app.cardkeep.ui.PasswordsScreen
 import app.cardkeep.ui.PillNavBar
+import app.cardkeep.ui.DuesScreen
 import app.cardkeep.ui.StatementScreen
 import app.cardkeep.ui.Tab
 import app.cardkeep.ui.TabHeaders
@@ -154,8 +155,10 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                // Cards and Activity are two pages side by side: swipe between them or tap the tab bar.
+                // Dues, Cards and Activity are pages side by side: swipe between them or tap the tab bar.
                 val pager = androidx.compose.foundation.pager.rememberPagerState { Tab.entries.size }
+                var cardsView by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.prefs.cardsView) }
+                var cardsSort by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.prefs.cardsSort) }
                 fun switchTab(t: Tab) { scope.launch { pager.animateScrollToPage(t.ordinal) } }
 
                 // App shortcuts: open Add card right away, behind the lock if it's up (EditScreen waits for
@@ -200,9 +203,9 @@ class MainActivity : FragmentActivity() {
                     ) {
                         composable("home") {
                           androidx.compose.runtime.CompositionLocalProvider(LocalNavAnimatedScope provides this) {
-                            // Back from Activity returns to Cards, as before. The pages' own handlers (clear search,
+                            // Back from Cards or Activity returns to Dues, the first tab. The pages' own handlers (clear search,
                             // close "+ N more") are registered after this one, so they go first.
-                            androidx.activity.compose.BackHandler(!locked && pager.currentPage != 0) { switchTab(Tab.Cards) }
+                            androidx.activity.compose.BackHandler(!locked && pager.currentPage != 0) { switchTab(Tab.Dues) }
                             // One header for both pages (its title and buttons switch with the page); only the
                                 // content below swipes.
                                 val headers = androidx.compose.runtime.remember { TabHeaders() }
@@ -219,6 +222,20 @@ class MainActivity : FragmentActivity() {
                                       LocalTabSelected provides (pager.currentPage == page),
                                   ) {
                                     when (Tab.entries[page]) {
+                                        Tab.Dues -> {
+                                        DuesScreen(
+                                            cards = cards,
+                                            statements = statements,
+                                            payments = payments,
+                                            deviceSecure = deviceSecure,
+                                            onOpen = { nav.navigate("card/$it") },
+                                            onAdd = { nav.navigate("edit/0") },
+                                            onLock = { locked = true },
+                                            onSettings = { nav.navigate("settings") },
+                                            onShowCards = { switchTab(Tab.Cards) },
+                                            onMarkPaid = { id, due, paise -> app.scope.launch { app.repo.markPaid(id, due, paise) } },
+                                        )
+                                        }
                                         Tab.Cards -> {
                                         HomeScreen(
                                             cards = cards,
@@ -231,6 +248,10 @@ class MainActivity : FragmentActivity() {
                                             onSettings = { nav.navigate("settings") },
                                             onPin = { c, pin, replacing -> app.repo.setPinned(c, pin, replacing) },
                                             bottomBar = {},
+                                            listView = cardsView == "list",
+                                            onListView = { v -> cardsView = if (v) "list" else "stack"; app.prefs.cardsView = cardsView },
+                                            sort = cardsSort,
+                                            onSort = { v -> cardsSort = v; app.prefs.cardsSort = v },
                                         )
                                         }
                                         Tab.Activity -> {

@@ -94,4 +94,14 @@ class Prefs(context: Context) {
     var lastBackupAt: Long
         get() = sp.getLong("last_backup_at", 0L)
         set(v) = sp.edit { putLong("last_backup_at", v) }
+
+    /** Cards tab layout: "list" (compact rows) or "stack" (wallet stack). */
+    var cardsView: String
+        get() = sp.getString("cards_view", "list") ?: "list"
+        set(v) = sp.edit { putString("cards_view", v) }
+
+    /** Cards tab list order: "due", "name", "bank" or "outstanding". */
+    var cardsSort: String
+        get() = sp.getString("cards_sort", "due") ?: "due"
+        set(v) = sp.edit { putString("cards_sort", v) }
 }

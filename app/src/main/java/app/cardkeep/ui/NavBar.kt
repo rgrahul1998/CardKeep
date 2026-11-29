@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    Dues("dues", "Dues", Icons.Outlined.CalendarMonth),
     Cards("home", "Cards", Icons.Outlined.CreditCard),
     Activity("activity", "Activity", Icons.AutoMirrored.Outlined.ReceiptLong),
 }
