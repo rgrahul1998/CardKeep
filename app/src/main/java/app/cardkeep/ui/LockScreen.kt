@@ -42,8 +42,8 @@ val LocalLocked = compositionLocalOf { false }
 
 /**
  * Opaque cover while locked. It is its own full-screen window, created after any sheet or dialog that was
- * already open, so it sits above all of them (screens without a LocalLocked check included). It inherits
- * the activity's FLAG_SECURE. Back sends the app to the background instead of reaching the screens below.
+ * already open, so it sits above all of them (screens without a LocalLocked check included). Back
+ * sends the app to the background instead of reaching the screens below.
  */
 @Composable
 fun LockScreen(onUnlock: () -> Unit, onBack: () -> Unit) {

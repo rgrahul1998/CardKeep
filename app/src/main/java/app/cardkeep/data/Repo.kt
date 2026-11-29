@@ -93,19 +93,23 @@ class Repo(private val dao: CardDao, private val ledgerDao: LedgerDao, private v
 
     suspend fun removeHolderName(name: String) = dao.deleteHolderName(name)
 
-    /** Inserts or updates [card]; non-null fields of [secrets] replace the stored ones. */
-    suspend fun save(card: Card, secrets: EncryptedDraft?): Long {
+    /**
+     * Inserts or updates [card]; non-null fields of [secrets] replace the stored ones, and the fields named in
+     * [cleared] ("number", "expiry", "cvv", "holder") are removed.
+     */
+    suspend fun save(card: Card, secrets: EncryptedDraft?, cleared: Set<String> = emptySet()): Long {
         // The edit form doesn't know about archiving; keep whatever state the stored row has.
         val id = if (card.id == 0L) dao.insert(card) else card.id.also { dao.update(card.copy(archivedAt = dao.card(it)?.archivedAt)) }
-        if (secrets != null) {
+        if (secrets != null || cleared.isNotEmpty()) {
             val old = dao.secret(id)
+            fun keep(field: String, new: ByteArray?, prev: ByteArray?) = new ?: prev.takeUnless { field in cleared }
             dao.upsertSecret(
                 CardSecret(
                     cardId = id,
-                    numberEnc = secrets.number ?: old?.numberEnc,
-                    expiryEnc = secrets.expiry ?: old?.expiryEnc,
-                    cvvEnc = secrets.cvv ?: old?.cvvEnc,
-                    holderEnc = secrets.holder ?: old?.holderEnc,
+                    numberEnc = keep("number", secrets?.number, old?.numberEnc),
+                    expiryEnc = keep("expiry", secrets?.expiry, old?.expiryEnc),
+                    cvvEnc = keep("cvv", secrets?.cvv, old?.cvvEnc),
+                    holderEnc = keep("holder", secrets?.holder, old?.holderEnc),
                 ),
             )
         }

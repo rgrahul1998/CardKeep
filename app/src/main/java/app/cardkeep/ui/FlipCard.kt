@@ -50,7 +50,6 @@ data class StoredFields(val number: Boolean, val expiry: Boolean, val cvv: Boole
 
 /**
  * The card face that turns over to show the decrypted details while [revealed] is set.
- * [progress] (1 → 0) draws the auto-hide countdown along the bottom edge of the back.
  */
 /** How long the card takes to turn over. */
 const val FLIP_MS = 600
@@ -60,7 +59,6 @@ fun FlipCard(
     cw: CardWithDue,
     revealed: SecretDraft?,
     stored: StoredFields,
-    progress: Float,
     onCopy: (label: String, value: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -77,7 +75,7 @@ fun FlipCard(
         },
     ) {
         if (angle <= 90f) CardFace(cw)
-        else Box(Modifier.graphicsLayer { rotationY = 180f }) { CardBack(cw, shown, stored, progress, onCopy) }
+        else Box(Modifier.graphicsLayer { rotationY = 180f }) { CardBack(cw, shown, stored, onCopy) }
     }
 }
 
@@ -115,12 +113,12 @@ fun LandingFlip(cw: CardWithDue, p: FlipBack.Pending, modifier: Modifier = Modif
         },
     ) {
         if (angle.value <= 90f) CardFace(cw, ownShadow = false)
-        else Box(Modifier.graphicsLayer { rotationY = 180f }) { CardBack(cw, p.shown, p.stored, 0f) { _, _ -> } }
+        else Box(Modifier.graphicsLayer { rotationY = 180f }) { CardBack(cw, p.shown, p.stored) { _, _ -> } }
     }
 }
 
 @Composable
-private fun CardBack(cw: CardWithDue, s: SecretDraft?, stored: StoredFields, progress: Float, onCopy: (String, String) -> Unit) {
+private fun CardBack(cw: CardWithDue, s: SecretDraft?, stored: StoredFields, onCopy: (String, String) -> Unit) {
     val c = cw.card
     // Same ink as the front: dark on light bank colours.
     val ink = remember(c.color, c.art, c.issuer, c.nickname) { cardInkFor(c) }
@@ -153,11 +151,6 @@ private fun CardBack(cw: CardWithDue, s: SecretDraft?, stored: StoredFields, pro
             }
         }
       }
-        // Auto-hide countdown along the bottom edge.
-        Box(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp)
-                .background(ink.copy(alpha = 0.55f)),
-        )
     }
 }
 

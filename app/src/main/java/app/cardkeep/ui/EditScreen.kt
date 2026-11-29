@@ -43,6 +43,8 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
@@ -107,6 +109,7 @@ import app.cardkeep.domain.CardNumbers
 import app.cardkeep.domain.Dates
 import app.cardkeep.domain.Issuers
 import app.cardkeep.domain.Money
+import app.cardkeep.security.Auth
 import app.cardkeep.security.EncryptedDraft
 import app.cardkeep.security.SecretDraft
 import app.cardkeep.security.Vault
@@ -160,13 +163,17 @@ fun EditScreen(
     var kind by rememberSaveable { mutableStateOf(CardKind.CREDIT) }
     var art by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Secrets: never pre-filled. Blank keeps whatever is stored. Plain remember on purpose: a saveable
-    // value would sit in plaintext in the saved-instance Bundle, outside the vault.
+    // Secrets: pre-filled after a fingerprint check (see below). Without that, blank keeps whatever is stored.
+    // Plain remember on purpose: a saveable value would sit in plaintext in the saved-instance Bundle, outside the vault.
     var number by remember { mutableStateOf("") }
     var expiry by remember { mutableStateOf("") }
     var cvv by remember { mutableStateOf("") }
     var holder by remember { mutableStateOf("") }
     var stored by rememberSaveable { mutableStateOf(listOf(false, false, false, false)) }
+    // The decrypted details the form was filled with (memory only). Null: not filled, blank fields keep the stored ones.
+    var prefilled by remember { mutableStateOf<SecretDraft?>(null) }
+    var askedToUnlock by remember { mutableStateOf(false) }
+    var showCvv by remember { mutableStateOf(false) }
 
     var networkManual by rememberSaveable { mutableStateOf(false) }
     var issuerManual by rememberSaveable { mutableStateOf(false) }
@@ -260,6 +267,30 @@ fun EditScreen(
         loaded = true
     }
 
+    // Editing a card with saved details: verify once and fill them in, so they can be seen and changed.
+    // Cancelled: the fields stay blank and keep the stored values, as before.
+    LaunchedEffect(loaded, locked) {
+        if (!loaded || locked || isNew || askedToUnlock || prefilled != null) return@LaunchedEffect
+        val sec = repo.secret(cardId)?.takeIf { stored.any { s -> s } } ?: return@LaunchedEffect
+        askedToUnlock = true
+        val draft = try {
+            if (!Vault.needsAuth(sec)) withContext(Dispatchers.IO) { Vault.decrypt(sec) }
+            else Auth.unlockVault(activity, "Edit card details", nickname.ifBlank { null }) { withContext(Dispatchers.IO) { Vault.decrypt(sec) } }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = if (e is Vault.KeyLost) e.message else "Couldn't unlock card details."
+            android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
+            null
+        }?.let { it.copy(number = it.number.filter(Char::isDigit)) } ?: return@LaunchedEffect
+        // Anything typed while the prompt was up wins over the stored value.
+        if (number.isEmpty()) number = draft.number
+        if (expiry.isEmpty()) expiry = draft.expiry
+        if (cvv.isEmpty()) cvv = draft.cvv
+        if (holder.isEmpty()) holder = draft.holder
+        prefilled = draft
+    }
+
     /** The next due date the cycle fields give, or null while they're incomplete. */
     fun cycleDue(): LocalDate? {
         val d = statementDay.toIntOrNull()?.takeIf { it in 1..31 } ?: return null
@@ -317,10 +348,10 @@ fun EditScreen(
     // (ciphertext only; the numbers compared stay in local vals inside [findDuplicate]).
     var duplicate by remember { mutableStateOf<PendingSave?>(null) }
 
-    suspend fun commit(card: Card, enc: EncryptedDraft?) {
-        repo.save(card, enc)
-        // Remember the name for next time (only a name typed now; a stored one is never decrypted here).
-        if (holder.isNotBlank()) repo.useHolderName(holder)
+    suspend fun commit(card: Card, enc: EncryptedDraft?, cleared: Set<String>) {
+        repo.save(card, enc, cleared)
+        // Remember the name for next time (only a name typed now, not the stored one filled in).
+        if (holder.isNotBlank() && holder.trim() != prefilled?.holder) repo.useHolderName(holder)
         onDone()
     }
 
@@ -339,7 +370,7 @@ fun EditScreen(
         errors = buildMap {
             if (nickname.isBlank()) put("nickname", "Give the card a nickname")
             if (digits.isNotEmpty() && numberWarning != null)
-                put("number", "Check the card number" + if (stored[0]) ", or clear it to keep the stored one" else ", or clear it")
+                put("number", "Check the card number" + if (stored[0] && prefilled == null) ", or clear it to keep the stored one" else ", or clear it")
             if (!Regex("\\d{4}").matches(l4)) put("last4", "Enter the last four digits")
             if (expiry.isNotBlank() && !Regex("(0[1-9]|1[0-2])/\\d{2}").matches(expiry.trim())) put("expiry", "Use MM/YY")
             if (cvv.isNotBlank() && !Regex("\\d{3,4}").matches(cvv.trim())) put("cvv", "3 or 4 digits")
@@ -382,7 +413,16 @@ fun EditScreen(
             art = art,
             billingSet = billingSet,
         )
-        val draft = SecretDraft(digits, expiry.trim(), cvv.trim(), holder.trim())
+        // With the stored details filled in, only changed fields are re-sealed and emptied ones are removed.
+        val p = prefilled
+        fun changed(new: String, old: String?) = if (p != null && new == old) "" else new
+        val draft = SecretDraft(changed(digits, p?.number), changed(expiry.trim(), p?.expiry), changed(cvv.trim(), p?.cvv), changed(holder.trim(), p?.holder))
+        val cleared = if (p == null) emptySet() else buildSet {
+            if (digits.isEmpty() && p.number.isNotEmpty()) add("number")
+            if (expiry.isBlank() && p.expiry.isNotEmpty()) add("expiry")
+            if (cvv.isBlank() && p.cvv.isNotEmpty()) add("cvv")
+            if (holder.isBlank() && p.holder.isNotEmpty()) add("holder")
+        }
         // The form's network counts for a duplicate check only when it came from the number or from you, not the default.
         val networkKnown = !isNew || networkManual || CardNumbers.detectNetwork(digits) != null
 
@@ -400,14 +440,14 @@ fun EditScreen(
                 }
                 // New cards, and edits that change the number: is this card already saved? Full numbers are compared
                 // only if the vault happens to be unlocked; otherwise it falls back to bank + last four.
-                if (isNew || digits.length >= 12) {
+                if (isNew || (digits.length >= 12 && digits != p?.number)) {
                     val full = digits.takeIf { it.length >= 12 && enc?.number != null }
                     findDuplicate(repo, card, full, networkKnown)?.let { dup ->
-                        duplicate = PendingSave(card, enc, dup)
+                        duplicate = PendingSave(card, enc, cleared, dup)
                         return@launch
                     }
                 }
-                commit(card, enc)
+                commit(card, enc, cleared)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -428,7 +468,10 @@ fun EditScreen(
     LaunchedEffect(loaded) { if (loaded && baseline == null) baseline = snapshot() }
     val dirty = loaded && (
         (baseline != null && snapshot() != baseline) ||
-            number.isNotEmpty() || expiry.isNotEmpty() || cvv.isNotEmpty() || holder.isNotEmpty()
+            prefilled.let { p ->
+                if (p == null) number.isNotEmpty() || expiry.isNotEmpty() || cvv.isNotEmpty() || holder.isNotEmpty()
+                else digits != p.number || expiry.trim() != p.expiry || cvv.trim() != p.cvv || holder.trim() != p.holder
+            }
         )
     fun close() { if (dirty && !saving) confirmDiscard = true else onDone() }
     BackHandler(enabled = dirty && !saving) { confirmDiscard = true }
@@ -468,7 +511,7 @@ fun EditScreen(
                     scope.launch {
                         saving = true
                         try {
-                            commit(p.card, p.enc)
+                            commit(p.card, p.enc, p.cleared)
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -544,7 +587,7 @@ fun EditScreen(
                     clear("number"); clear("last4")
                 },
                 label = { Text("Card number") },
-                placeholder = { Text(if (stored[0]) "Stored. Type to replace." else "Optional") },
+                placeholder = { Text(if (stored[0] && prefilled == null) "Stored. Type to replace." else "Optional") },
                 singleLine = true,
                 isError = errors["number"] != null || numberWarning != null,
                 supportingText = (errors["number"] ?: numberWarning)?.let { { Text(it) } },
@@ -572,7 +615,7 @@ fun EditScreen(
                         clear("expiry")
                     },
                     label = { Text("Expiry") },
-                    placeholder = { Text(if (stored[1]) "••/••" else "MM/YY") },
+                    placeholder = { Text(if (stored[1] && prefilled == null) "••/••" else "MM/YY") },
                     singleLine = true,
                     isError = errors["expiry"] != null,
                     supportingText = errors["expiry"]?.let { { Text(it) } },
@@ -584,11 +627,19 @@ fun EditScreen(
                     value = cvv,
                     onValueChange = { cvv = it.filter(Char::isDigit).take(4); clear("cvv") },
                     label = { Text("CVV") },
-                    placeholder = { Text(if (stored[2]) "•••" else "123") },
+                    placeholder = { Text(if (stored[2] && prefilled == null) "•••" else "123") },
                     singleLine = true,
                     isError = errors["cvv"] != null,
                     supportingText = errors["cvv"]?.let { { Text(it) } },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showCvv) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        if (cvv.isNotEmpty()) IconButton(onClick = { showCvv = !showCvv }) {
+                            Icon(
+                                if (showCvv) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                if (showCvv) "Hide CVV" else "Show CVV",
+                            )
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, autoCorrectEnabled = false),
                     modifier = Modifier.weight(1f),
                 )
@@ -596,7 +647,7 @@ fun EditScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Field(
-                    holder, { holder = it }, "Name on card", hint = if (stored[3]) "Stored. Type to replace." else "Optional",
+                    holder, { holder = it }, "Name on card", hint = if (stored[3] && prefilled == null) "Stored. Type to replace." else "Optional",
                     caps = KeyboardCapitalization.Characters,
                     trailing = { IconButton(onClick = { showNames = true }) { Icon(Icons.Outlined.Contacts, "Saved names") } },
                 )
@@ -805,7 +856,7 @@ fun EditScreen(
 }
 
 /** A save waiting on the "already in your wallet" answer. */
-private class PendingSave(val card: Card, val enc: EncryptedDraft?, val match: Card)
+private class PendingSave(val card: Card, val enc: EncryptedDraft?, val cleared: Set<String>, val match: Card)
 
 /**
  * A saved card (active ones first, then archived) that [card] duplicates, or null.

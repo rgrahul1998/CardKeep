@@ -76,7 +76,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,13 +111,11 @@ import app.cardkeep.security.SecretDraft
 import app.cardkeep.security.Vault
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-private const val REVEAL_SECONDS = 15
 private const val CLIPBOARD_CLEAR_MS = 30_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -140,7 +137,6 @@ fun DetailScreen(
 
     var secret by remember { mutableStateOf<CardSecret?>(null) }
     var revealed by remember { mutableStateOf<SecretDraft?>(null) }
-    var revealLeft by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var payDialog by remember { mutableStateOf(false) }
@@ -150,13 +146,6 @@ fun DetailScreen(
 
     val cardId = cw?.card?.id
     LaunchedEffect(cardId) { if (cardId != null) secret = repo.secret(cardId) }
-    LaunchedEffect(revealed) {
-        if (revealed != null) {
-            revealLeft = REVEAL_SECONDS
-            while (revealLeft > 0) { delay(1000); revealLeft-- }
-            revealed = null
-        }
-    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { revealed = null }
 
     if (cw == null) {
@@ -285,13 +274,9 @@ fun DetailScreen(
             }
 
             // Card turns over to show the decrypted details; tap any detail to copy it.
-            val progress by animateFloatAsState(
-                if (revealed == null) 0f else revealLeft / REVEAL_SECONDS.toFloat(), tween(1000), label = "reveal",
-            )
             FlipCard(
                 cw, revealed,
                 StoredFields(s?.numberEnc != null, s?.expiryEnc != null, s?.cvvEnc != null, s?.holderEnc != null),
-                progress,
                 onCopy = { label, value -> copySensitive(context, label, value) },
                 // The tapped card from the home stack grows into this one (and shrinks back on pop).
                 // Only when the card is on screen here and on Home; otherwise the screens just slide.
@@ -303,7 +288,7 @@ fun DetailScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 QuickAction(
                     if (revealed == null) Icons.Outlined.Fingerprint else Icons.Outlined.VisibilityOff,
-                    if (revealed == null) "Reveal" else "Hide ${revealLeft}s",
+                    if (revealed == null) "Reveal" else "Hide",
                     enabled = hasSecrets,
                 ) { if (revealed == null) reveal() else revealed = null }
                 // Copies number, expiry, CVV and name in one go, ready to paste into a message.
