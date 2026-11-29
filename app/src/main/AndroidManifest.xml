@@ -97,6 +97,7 @@
         <receiver android:name=".update.InstallReceiver" android:exported="false" />
         <receiver android:name=".reminders.ReminderReceiver" android:exported="false" />
         <receiver android:name=".reminders.ActionReceiver" android:exported="false" />
+        <receiver android:name=".reminders.MonthlyReminderReceiver" android:exported="false" />
         <receiver android:name=".reminders.BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

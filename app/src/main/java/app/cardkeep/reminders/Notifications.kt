@@ -24,6 +24,8 @@ object Notifications {
     const val CHANNEL_SPENDS = "spend_checks"
     const val EXTRA_OPEN_CARD = "open_card"
     const val EXTRA_OPEN_STATEMENT = "open_statement"
+    /** A tab to show: "monthly". */
+    const val EXTRA_OPEN_TAB = "open_tab"
 
     fun createChannel(context: Context) {
         val ch = NotificationChannel(CHANNEL, "Due-date reminders", NotificationManager.IMPORTANCE_HIGH)
@@ -33,6 +35,7 @@ object Notifications {
         val sp = NotificationChannel(CHANNEL_SPENDS, "Spend checks", NotificationManager.IMPORTANCE_DEFAULT)
             .apply { description = "When a statement doesn't match your spends" }
         context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(ch, st, sp))
+        MonthlyReminders.createChannel(context)
     }
 
     fun notificationId(cardId: Long) = (cardId % Int.MAX_VALUE).toInt() + 1000

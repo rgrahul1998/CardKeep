@@ -128,5 +128,6 @@ object Reminders {
     suspend fun rescheduleAll(context: Context) {
         pruneFired(context)
         CardsApp.from(context).repo.snapshot().forEach { schedule(context, it) }
+        MonthlyReminders.rescheduleAll(context)
     }
 }

@@ -1,6 +1,7 @@
 package app.cardkeep.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,10 +39,11 @@ import androidx.compose.ui.unit.dp
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Dues("dues", "Dues", Icons.Outlined.CalendarMonth),
     Cards("home", "Cards", Icons.Outlined.CreditCard),
+    Monthly("monthly", "Monthly", Icons.Outlined.EventRepeat),
     Activity("activity", "Activity", Icons.AutoMirrored.Outlined.ReceiptLong),
 }
 
-/** Floating pill tab bar. */
+/** Floating pill tab bar. Only the selected tab shows its label, so all four fit on a phone. */
 @Composable
 fun PillNavBar(selected: Tab, onSelect: (Tab) -> Unit) {
     Box(
@@ -63,12 +66,15 @@ fun PillNavBar(selected: Tab, onSelect: (Tab) -> Unit) {
                     Row(
                         Modifier.clip(RoundedCornerShape(50)).background(bg)
                             .selectable(selected = sel, role = Role.Tab) { onSelect(t) }
-                            .height(44.dp).padding(horizontal = 18.dp),
+                            .height(44.dp).padding(horizontal = if (sel) 18.dp else 14.dp)
+                            .animateContentSize(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(t.icon, null, tint = fg)
-                        Spacer(Modifier.width(8.dp))
-                        Text(t.label, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Icon(t.icon, if (sel) null else t.label, tint = fg)
+                        if (sel) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(t.label, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

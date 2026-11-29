@@ -13,6 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -35,6 +37,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.cardkeep.ingest.StatementSync
 import app.cardkeep.reminders.Notifications
+import app.cardkeep.reminders.MonthlyReminders
 import app.cardkeep.ui.ActivityScreen
 import app.cardkeep.ui.AlertMissesScreen
 import app.cardkeep.ui.CardSpendsScreen
@@ -44,6 +47,9 @@ import app.cardkeep.ui.MailScreen
 import app.cardkeep.ui.PasswordsScreen
 import app.cardkeep.ui.PillNavBar
 import app.cardkeep.ui.DuesScreen
+import app.cardkeep.ui.MonthlyScreen
+import app.cardkeep.data.MonthlyDone
+import app.cardkeep.data.monthKey
 import app.cardkeep.ui.StatementScreen
 import app.cardkeep.ui.Tab
 import app.cardkeep.ui.TabHeaders
@@ -73,6 +79,7 @@ class MainActivity : FragmentActivity() {
     private var deviceSecure by mutableStateOf(true)
     private var pendingCard by mutableStateOf<Long?>(null)
     private var pendingStatement by mutableStateOf<Long?>(null)
+    private var pendingTab by mutableStateOf<String?>(null)
     private var pendingImport by mutableStateOf<android.net.Uri?>(null)
     private var fixKey by mutableStateOf<String?>(null)
     private var pendingAdd by mutableStateOf<String?>(null) // from a shortcut: SHORTCUT_ADD, "scan" or "tap"
@@ -108,6 +115,9 @@ class MainActivity : FragmentActivity() {
                 val everyCard by app.repo.everyCard.collectAsStateWithLifecycle(initialValue = emptyList())
                 val archived by app.repo.archived.collectAsStateWithLifecycle(initialValue = emptyList())
                 val payments by app.repo.payments.collectAsStateWithLifecycle(initialValue = emptyList())
+                val monthlyDao = app.db.monthly()
+                val monthlyItems by androidx.compose.runtime.remember { monthlyDao.observeItems() }.collectAsStateWithLifecycle(initialValue = null)
+                val monthlyDone by androidx.compose.runtime.remember { monthlyDao.observeDone() }.collectAsStateWithLifecycle(initialValue = emptyList())
 
                 val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
                 LaunchedEffect(locked, cards?.size) {
@@ -155,11 +165,21 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                // Dues, Cards and Activity are pages side by side: swipe between them or tap the tab bar.
+                // Dues, Cards, Monthly and Activity are pages side by side: swipe between them or tap the tab bar.
                 val pager = androidx.compose.foundation.pager.rememberPagerState { Tab.entries.size }
                 var cardsView by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.prefs.cardsView) }
                 var cardsSort by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.prefs.cardsSort) }
                 fun switchTab(t: Tab) { scope.launch { pager.animateScrollToPage(t.ordinal) } }
+                // From a monthly reminder: back to the tabs, on Monthly.
+                LaunchedEffect(locked, pendingTab) {
+                    val route = pendingTab
+                    if (!locked && route != null) {
+                        pendingTab = null
+                        val tab = Tab.entries.firstOrNull { it.route == route } ?: return@LaunchedEffect
+                        nav.popBackStack("home", inclusive = false)
+                        pager.scrollToPage(tab.ordinal)
+                    }
+                }
 
                 // App shortcuts: open Add card right away, behind the lock if it's up (EditScreen waits for
                 // unlock before it starts the camera or NFC).
@@ -221,6 +241,15 @@ class MainActivity : FragmentActivity() {
                                       LocalTabHeaders provides headers, LocalTabPage provides page,
                                       LocalTabSelected provides (pager.currentPage == page),
                                   ) {
+                                  // Pages beside the current one stay composed. Keep focus out of them: when a sheet's
+                                  // keyboard opens, focus would otherwise land in the Cards search box and the pager
+                                  // would scroll there behind the sheet.
+                                  val showing = pager.currentPage == page
+                                  Box(
+                                      Modifier.fillMaxSize()
+                                          .focusProperties { onEnter = { if (!showing) cancelFocusChange() } }
+                                          .focusGroup(),
+                                  ) {
                                     when (Tab.entries[page]) {
                                         Tab.Dues -> {
                                         DuesScreen(
@@ -254,6 +283,28 @@ class MainActivity : FragmentActivity() {
                                             onSort = { v -> cardsSort = v; app.prefs.cardsSort = v },
                                         )
                                         }
+                                        Tab.Monthly -> {
+                                        MonthlyScreen(
+                                            items = monthlyItems,
+                                            done = monthlyDone,
+                                            onSave = { item ->
+                                                app.scope.launch {
+                                                    val id = if (item.id == 0L) monthlyDao.insert(item) else item.id.also { monthlyDao.update(item) }
+                                                    MonthlyReminders.reschedule(this@MainActivity, id)
+                                                }
+                                            },
+                                            onDelete = { id -> app.scope.launch { monthlyDao.delete(id); MonthlyReminders.cancel(this@MainActivity, id) } },
+                                            onToggle = { item, month, isDone ->
+                                                val key = monthKey(month)
+                                                app.scope.launch {
+                                                    if (isDone) monthlyDao.markDone(
+                                                        MonthlyDone(item.id, key, java.time.LocalDate.now().toEpochDay(), item.amountPaise),
+                                                    ) else monthlyDao.unmarkDone(item.id, key)
+                                                    MonthlyReminders.reschedule(this@MainActivity, item.id)
+                                                }
+                                            },
+                                        )
+                                        }
                                         Tab.Activity -> {
                                         val m = mail
                                         ActivityScreen(
@@ -277,6 +328,7 @@ class MainActivity : FragmentActivity() {
                                         )
                                         }
                                     }
+                                  }
                                   }
                                 }
                                 // One tab bar over both pages; it follows the swipe.
@@ -422,6 +474,7 @@ class MainActivity : FragmentActivity() {
         if (id > 0) pendingCard = id
         val sid = intent?.getLongExtra(Notifications.EXTRA_OPEN_STATEMENT, -1L) ?: -1L
         if (sid > 0) pendingStatement = sid
+        intent?.getStringExtra(Notifications.EXTRA_OPEN_TAB)?.let { pendingTab = it }
         // Launcher shortcuts (res/xml/shortcuts.xml).
         if (shortcuts) when (intent?.action) {
             ACTION_ADD_CARD -> pendingAdd = SHORTCUT_ADD

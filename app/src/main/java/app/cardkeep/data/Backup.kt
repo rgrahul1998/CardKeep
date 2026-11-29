@@ -149,6 +149,13 @@ object Backup {
                     .putOpt("availablePaise", s.availablePaise).put("reference", s.reference).put("dedupeKey", s.dedupeKey)
                     .put("review", s.review).putOpt("statementId", s.statementId).putOpt("statementTxnId", s.statementTxnId)
             }))
+            .put("monthlyItems", JSONArray(db.monthly().items().map {
+                JSONObject().put("id", it.id).put("name", it.name).put("amountPaise", it.amountPaise).put("dueDay", it.dueDay)
+                    .put("note", it.note).put("createdAt", it.createdAt)
+            }))
+            .put("monthlyDone", JSONArray(db.monthly().done().map {
+                JSONObject().put("itemId", it.itemId).put("month", it.month).put("doneOnEpochDay", it.doneOnEpochDay).put("amountPaise", it.amountPaise)
+            }))
             .put("senderCards", JSONArray(d.senderCards().map { JSONObject().put("sender", it.sender).put("cardId", it.cardId) }))
             .put("holderNames", JSONArray(db.dao().holderNames().map {
                 JSONObject().put("name", it.name).put("lastUsed", it.lastUsed).put("uses", it.uses)
@@ -256,6 +263,16 @@ object Backup {
                     statementId = s.lOrNull("statementId"), statementTxnId = s.lOrNull("statementTxnId"),
                 )
             })
+
+            // Older backups have no monthly list: keep this phone's rather than wiping it.
+            if (j.has("monthlyItems")) {
+                val m = db.monthly()
+                m.clearDone(); m.clearItems()
+                m.putItems(map("monthlyItems") {
+                    MonthlyItem(it.getLong("id"), it.getString("name"), it.optLong("amountPaise"), it.optInt("dueDay"), it.optString("note"), it.optLong("createdAt"))
+                })
+                m.putDone(map("monthlyDone") { MonthlyDone(it.getLong("itemId"), it.getInt("month"), it.getLong("doneOnEpochDay"), it.optLong("amountPaise")) })
+            }
 
             // Saved names. Older backups have none: take them from the cards' own holder names instead.
             val names = if (j.has("holderNames")) map("holderNames") { n ->

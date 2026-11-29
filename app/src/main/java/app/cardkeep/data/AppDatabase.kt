@@ -13,9 +13,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     entities = [
         Card::class, CardSecret::class, Payment::class,
         Statement::class, Txn::class, Category::class, CategoryRule::class, MailSource::class, ImportLog::class, PendingPdf::class, SenderCard::class,
-        HolderName::class, Spend::class, AlertMiss::class,
+        HolderName::class, Spend::class, AlertMiss::class, MonthlyItem::class, MonthlyDone::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
@@ -24,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ledger(): LedgerDao
     abstract fun backup(): BackupDao
     abstract fun spends(): SpendDao
+    abstract fun monthly(): MonthlyDao
 
     companion object {
         /** Database file name (kept from the app's old name, so existing data is found). */
@@ -34,7 +35,7 @@ abstract class AppDatabase : RoomDatabase() {
             System.loadLibrary("sqlcipher")
             return Room.databaseBuilder(context, AppDatabase::class.java, FILE)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
-                .addMigrations(Repair(4), Repair(5), V6to7, V7to8, V8to9, V9to10, V10to11, V11to12)
+                .addMigrations(Repair(4), Repair(5), V6to7, V7to8, V8to9, V9to10, V10to11, V11to12, V12to13)
                 .build()
         }
     }
@@ -95,6 +96,22 @@ abstract class AppDatabase : RoomDatabase() {
     private object V11to12 : Migration(11, 12) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `cards` ADD COLUMN `networkVariant` TEXT")
+        }
+    }
+
+    /** Monthly to-dos (money to family, account top-ups) and which months they were done. */
+    private object V12to13 : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `monthly_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                    "`amountPaise` INTEGER NOT NULL, `dueDay` INTEGER NOT NULL, `note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)",
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `monthly_done` (`itemId` INTEGER NOT NULL, `month` INTEGER NOT NULL, " +
+                    "`doneOnEpochDay` INTEGER NOT NULL, `amountPaise` INTEGER NOT NULL, PRIMARY KEY(`itemId`, `month`), " +
+                    "FOREIGN KEY(`itemId`) REFERENCES `monthly_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_monthly_done_itemId` ON `monthly_done` (`itemId`)")
         }
     }
 
